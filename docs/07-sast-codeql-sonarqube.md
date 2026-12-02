@@ -43,7 +43,7 @@ En local, con Docker:
 docker network create sq
 docker run -d --name sonar --network sq -p 9000:9000 -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
   sonarqube:26.11.0.134175-community
-SONAR_ADMIN_PASSWORD=cambiame123 bash scripts/sonar-setup.sh     # imprime export SONAR_TOKEN=...
+SONAR_ADMIN_PASSWORD="$(openssl rand -hex 16)" bash scripts/sonar-setup.sh     # imprime export SONAR_TOKEN=...
 export SONAR_TOKEN=...                                            # el valor impreso
 ./mvnw -B -DskipTests package
 ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.host.url=http://localhost:9000

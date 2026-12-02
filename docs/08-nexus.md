@@ -57,17 +57,19 @@ docker run -d --name nexus --network nx -p 8081:8081 \
   sonatype/nexus3:3.99.0
 # Esperar a que exista la contraseña inicial (1-2 min)
 until docker exec nexus test -s /nexus-data/admin.password; do sleep 5; done
+# Contraseña aleatoria solo para esta sesión (nunca escrita en archivos)
+export NEXUS_PASSWORD="$(openssl rand -hex 16)"
 NEXUS_INITIAL_PASSWORD="$(docker exec nexus cat /nexus-data/admin.password)" \
-NEXUS_ADMIN_PASSWORD=cambiame123 SETTINGS_OUT=./target/settings-nexus.xml \
+NEXUS_ADMIN_PASSWORD="$NEXUS_PASSWORD" SETTINGS_OUT=./target/settings-nexus.xml \
   bash scripts/nexus-setup.sh
 
-NEXUS_USER=admin NEXUS_PASSWORD=cambiame123 ./mvnw -B -s target/settings-nexus.xml \
+NEXUS_USER=admin ./mvnw -B -s target/settings-nexus.xml \
   -Dmaven.repo.local=/tmp/m2-nexus \
   -DaltSnapshotDeploymentRepository=nexus::http://localhost:8081/repository/ci-snapshots/ \
   -DskipTests deploy
 
-curl -u admin:cambiame123 "http://localhost:8081/service/rest/v1/search?repository=ci-snapshots"
-# Interfaz web: http://localhost:8081 (admin / cambiame123)
+curl -u "admin:$NEXUS_PASSWORD" "http://localhost:8081/service/rest/v1/search?repository=ci-snapshots"
+# Interfaz web: http://localhost:8081 (usuario admin, contraseña: echo "$NEXUS_PASSWORD")
 docker rm -f nexus && docker network rm nx
 ```
 

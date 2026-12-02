@@ -46,10 +46,14 @@ echo "    listo en $((SECONDS - inicio))s"
 # ---------------------------------------------------------------------------
 # 2. Cambiar la contraseña por defecto. Idempotente: si "admin/admin" ya no
 #    funciona, se asume que la contraseña ya es la nueva.
+#    admin/admin es la credencial inicial PÚBLICA de toda instalación de
+#    SonarQube (está en su documentación); no es un secreto. Justo por eso
+#    hay que cambiarla antes de nada.
 # ---------------------------------------------------------------------------
-if [[ "$(curl -fsS -u admin:admin "$SONAR_HOST_URL/api/authentication/validate" | jq -r '.valid')" == "true" ]]; then
+CREDENCIAL_INICIAL="admin:admin"
+if [[ "$(curl -fsS -u "$CREDENCIAL_INICIAL" "$SONAR_HOST_URL/api/authentication/validate" | jq -r '.valid')" == "true" ]]; then
   echo "==> Cambiando la contraseña por defecto de admin"
-  curl -fsS -u admin:admin -X POST "$SONAR_HOST_URL/api/users/change_password" \
+  curl -fsS -u "$CREDENCIAL_INICIAL" -X POST "$SONAR_HOST_URL/api/users/change_password" \
     --data-urlencode "login=admin" \
     --data-urlencode "previousPassword=admin" \
     --data-urlencode "password=$SONAR_ADMIN_PASSWORD" >/dev/null

@@ -1,0 +1,21 @@
+# =============================================================================
+# Configuración de Gitleaks.
+#
+# Se usan TODAS las reglas por defecto (useDefault = true) y solo se añaden
+# excepciones concretas y justificadas. Cada excepción debe decir qué
+# silencia, por qué es seguro y acotarse a una regla y a un patrón.
+# Ver docs/preguntas-frecuentes.md ("cómo silenciar un falso positivo").
+# =============================================================================
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """
+curl -u con VARIABLES de entorno (p. ej. "admin:$PASSWORD"), no con valores
+literales. La regla curl-auth-user no distingue una variable de una contraseña
+escrita en el código. Solo se permite si el usuario:contraseña contiene "$".
+Una contraseña literal (curl -u admin:1234) se sigue detectando.
+"""
+targetRules = ["curl-auth-user"]
+regexTarget = "match"
+regexes = ['''-u\s+["']?[^"'\s]*\$''']

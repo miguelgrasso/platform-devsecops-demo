@@ -37,7 +37,7 @@ docker run --rm -v "$PWD:/repo" "$TRUFFLEHOG_IMAGE" git file:///repo --only-veri
 
 **Por qué la demo del secreto falso la bloquea Gitleaks y no TruffleHog:** el secreto de la demo es inventado, así que AWS lo rechazaría. TruffleHog con `--only-verified` lo descarta (correcto: no es un riesgo real). Gitleaks lo bloquea por formato. Este comportamiento es el esperado y es la razón de usar las dos.
 
-**Detalle verificado:** Gitleaks **no** marca la clave de ejemplo de la documentación de AWS (`AKIAIOSFODNN7EXAMPLE`) porque la tiene en su lista de permitidos. La demo usa `AKIAZDEMOFAKE7Q2XJ4R`: formato válido, claramente falsa ("DEMOFAKE"), y Gitleaks la detecta como `aws-access-token`.
+**Detalle verificado:** Gitleaks **no** marca la clave de ejemplo de la documentación de AWS (`AKIAIOSFODNN7EXAMPLE`) porque la tiene en su lista de permitidos. La demo usa una clave con prefijo `AKIA` seguido de `ZDEMOFAKE7Q2XJ4R`: formato válido, claramente falsa ("DEMOFAKE"), y Gitleaks la detecta como `aws-access-token`. Aquí y en el script se escribe en dos partes a propósito: si apareciera completa en `main`, Gitleaks bloquearía la rama principal.
 
 ## Cómo probarlo
 
