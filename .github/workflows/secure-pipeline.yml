@@ -522,3 +522,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # ---------------------------------------------------------------------------
+  # deploy-smoke: desplegar en un Kubernetes real (kind) y comprobar /health.
+  # Fase SSDLC: despliegue / verificación. Demuestra que la imagen arranca con
+  # todas las restricciones de seguridad de k8s/ (no root, raíz de solo
+  # lectura, sin capabilities, Pod Security "restricted").
+  #
+  # "needs" es lo que convierte a los gates en gates: si secrets, sast o
+  # build-scan fallan (o iac-validate o nexus), este job se omite ("skipped")
+  # y nada inseguro llega a desplegarse.
+  # ---------------------------------------------------------------------------
+  deploy-smoke:
+    name: deploy-smoke (kind)
+    needs: [secrets, sast, build-scan, iac-validate, nexus]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      # La misma imagen que Trivy aprobó en build-scan.
+      - name: Descargar imagen escaneada
+        uses: actions/download-artifact@v8
+        with:
+          name: image
+
+      # Action de terceros (no de GitHub): fijada por SHA completo, que es
+      # inmutable. El comentario indica a qué versión corresponde.
+      - name: Crear clúster kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          node_image: ${{ env.KIND_NODE_IMAGE }}
+          cluster_name: smoke
+
+      # kind no ve las imágenes del Docker del runner: hay que copiarlas al
+      # nodo. Por eso los manifiestos usan imagePullPolicy: IfNotPresent.
+      - name: Cargar imagen en kind
+        run: |
+          docker load < image.tar.gz
+          kind load docker-image "${{ inputs.image-name }}:ci" --name smoke
+
+      - name: Desplegar y probar /health
+        env:
+          NAMESPACE: ${{ inputs.image-name }}
+          APP_NAME: ${{ inputs.image-name }}
+        run: bash .pipeline/scripts/smoke-test.sh
+
