@@ -1,0 +1,13 @@
+# Salida de compilación de Maven/Quarkus
+target/
+# IDEs
+.idea/
+.vscode/
+*.iml
+# Terraform: estado y caché local (nunca se versionan)
+.terraform/
+*.tfstate
+*.tfstate.*
+# Archivos locales de entorno
+.env
+*.log
