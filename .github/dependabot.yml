@@ -1,0 +1,60 @@
+# =============================================================================
+# Dependabot: mantiene las dependencias al día abriendo PRs automáticos.
+#
+# Por qué: casi todas las vulnerabilidades que afectan a una aplicación están
+# en sus dependencias, no en su código. Un parche publicado no sirve de nada
+# si nadie actualiza. Dependabot lo hace de forma sistemática, y cada PR que
+# abre pasa por TODOS los gates del pipeline antes de poder fusionarse.
+#
+# Además de estas actualizaciones de versión (semanales), GitHub genera
+# "Dependabot alerts" en cuanto se publica un CVE que afecta al proyecto
+# (se activan en Settings > Code security; ver docs/06).
+#
+# Frecuencia: semanal, los lunes. Agrupar menores y parches en un solo PR
+# por ecosistema evita una avalancha de PRs que nadie revisa.
+# =============================================================================
+version: 2
+updates:
+  # Dependencias Java del pom.xml (incluida la plataforma Quarkus, cuyo BOM
+  # arrastra todas las extensiones a la vez).
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      maven-menores:
+        update-types: [minor, patch]
+    labels: [dependencias, java]
+
+  # Imágenes base del Dockerfile. Al estar fijadas por digest, Dependabot
+  # propone el digest nuevo cuando el tag (p. ej. 21-jre-alpine) se reconstruye
+  # con parches de seguridad.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencias, docker]
+
+  # Versiones de las actions en .github/workflows/ (tags y SHA fijados).
+  # Nota: NO actualiza las imágenes de herramientas declaradas en "env:" del
+  # workflow (Gitleaks, Trivy, Nexus...): esas se revisan a mano.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencias, ci]
+
+  # Provider de AWS y .terraform.lock.hcl.
+  - package-ecosystem: terraform
+    directory: /terraform
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencias, terraform]

@@ -13,3 +13,5 @@ target/
 *.log
 # Scripts del pipeline descargados en CI
 .pipeline/
+# Caché de Python
+__pycache__/
