@@ -1,0 +1,26 @@
+# =============================================================================
+# .gitleaksignore: hallazgos concretos del HISTORIAL que se aceptan.
+#
+# Cada línea es la huella exacta de UN hallazgo (commit:archivo:regla:línea).
+# Solo silencia ese hallazgo en ese commit: si el mismo valor reaparece en
+# otro commit o archivo, Gitleaks lo vuelve a detectar.
+#
+# Por qué existen: se detectaron durante la construcción del repositorio,
+# ANTES de publicarlo, y ya están corregidos en el commit
+# "fix(secrets): quita valores que Gitleaks detectaba...". Ninguno es una
+# credencial real. No se reescribió el historial (operación destructiva);
+# ver docs/preguntas-frecuentes.md para cuándo sí hacerlo (secreto REAL).
+# =============================================================================
+
+# Credencial inicial pública de SonarQube (admin:admin) escrita literal en
+# sonar-setup.sh. Ahora va en la variable CREDENCIAL_INICIAL.
+20ff296d7204d08e018fa705c4b1c59fde896824:scripts/sonar-setup.sh:curl-auth-user:50
+20ff296d7204d08e018fa705c4b1c59fde896824:scripts/sonar-setup.sh:curl-auth-user:52
+
+# Contraseña de ejemplo ("cambiame123") en un comando de la documentación de
+# Nexus. Ahora el ejemplo genera una contraseña aleatoria.
+99c7421dd3f4afe4ee34c03fbc9abefb59317d96:docs/08-nexus.md:curl-auth-user:69
+
+# Clave de AWS FALSA de la demo (contiene "DEMOFAKE", no es válida en AWS)
+# que se escribió completa en la documentación. Ahora se escribe en dos partes.
+c0189c41ed044ef9f3c014daad6740b35038924b:docs/05-secretos-gitleaks-trufflehog.md:aws-access-token:40
