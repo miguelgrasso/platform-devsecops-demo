@@ -119,15 +119,19 @@ jobs:
 
       # --redact: el valor del secreto NO aparece en el log ni en el reporte
       #   (los logs de un repo público son públicos).
+      # --log-opts=HEAD: historial completo del commit analizado (en un PR,
+      #   main + los commits del PR). Sin esto Gitleaks recorre TODAS las
+      #   ramas descargadas, y un secreto en otra rama haría fallar este run.
       # --exit-code 1: si encuentra algo, el job falla (es un gate).
-      # Lee .gitleaks.toml de la raíz si existe (excepciones justificadas).
+      # Lee .gitleaks.toml (reglas y excepciones) y .gitleaksignore
+      # (hallazgos históricos aceptados) de la raíz del repositorio.
       # "|| status=$?" guarda el código de salida sin cortar el paso, para
       # poder guardar el reporte antes de fallar.
       - name: Gitleaks
         run: |
           status=0
           docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
-            git /repo --redact --verbose \
+            git /repo --redact --verbose --log-opts=HEAD \
             --report-format sarif --report-path /repo/gitleaks.sarif \
             --exit-code 1 || status=$?
           mkdir -p reports && mv gitleaks.sarif reports/ 2>/dev/null || true
@@ -136,6 +140,8 @@ jobs:
       # --only-verified: solo secretos confirmados como válidos.
       # --fail: código de salida 183 si encuentra alguno.
       # --no-update: no intenta autoactualizarse (versión fijada).
+      # Recorre todas las ramas descargadas: con --only-verified, cualquier
+      # hallazgo es una credencial que funciona, esté en la rama que esté.
       # if: always(): se ejecuta aunque Gitleaks haya fallado, para tener
       # el resultado de las dos herramientas en el mismo run.
       - name: TruffleHog (solo secretos verificados)

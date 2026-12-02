@@ -24,16 +24,17 @@ Por eso:
 
 ```bash
 # Gitleaks: --redact oculta el valor en el log (los logs de un repo público son públicos)
-docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --redact --verbose \
+docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --redact --verbose --log-opts=HEAD \
   --report-format sarif --report-path /repo/gitleaks.sarif --exit-code 1
 
 # TruffleHog: --fail devuelve 183 si encuentra secretos verificados
 docker run --rm -v "$PWD:/repo" "$TRUFFLEHOG_IMAGE" git file:///repo --only-verified --fail --no-update
 ```
 
+- `--log-opts=HEAD`: recorre el historial completo del commit analizado (en un PR: `main` + los commits del PR). Sin esta opción Gitleaks revisa **todas** las ramas descargadas, y mientras exista la rama del secreto falso fallarían también `main` y cualquier otro PR.
 - TruffleHog se ejecuta con `if: always()`, así se ve el resultado de ambas aunque Gitleaks falle primero.
 - El SARIF de Gitleaks se guarda como artifact y aparece en la tabla de `report`.
-- Gitleaks lee `.gitleaks.toml` de la raíz si existe, para excepciones justificadas (ver `preguntas-frecuentes.md`).
+- Gitleaks lee de la raíz `.gitleaks.toml` (reglas por defecto + una excepción acotada para `curl -u "usuario:$VARIABLE"`) y `.gitleaksignore` (huellas exactas de hallazgos históricos ya corregidos, cada una justificada). Ver `preguntas-frecuentes.md`.
 
 **Por qué la demo del secreto falso la bloquea Gitleaks y no TruffleHog:** el secreto de la demo es inventado, así que AWS lo rechazaría. TruffleHog con `--only-verified` lo descarta (correcto: no es un riesgo real). Gitleaks lo bloquea por formato. Este comportamiento es el esperado y es la razón de usar las dos.
 
