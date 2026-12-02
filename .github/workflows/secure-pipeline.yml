@@ -579,3 +579,44 @@ jobs:
           APP_NAME: ${{ inputs.image-name }}
         run: bash .pipeline/scripts/smoke-test.sh
 
+  # ---------------------------------------------------------------------------
+  # report: tabla resumen de todos los hallazgos en la página del run.
+  # Fase SSDLC: transversal (visibilidad). No es un gate.
+  #
+  # if: always(): se ejecuta aunque otros jobs fallen. Precisamente cuando
+  # algo falla es cuando más interesa ver el resumen.
+  # ---------------------------------------------------------------------------
+  report:
+    name: report (resumen)
+    if: always()
+    needs: [test, secrets, sast, nexus, build-scan, iac-validate, deploy-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      # pattern: solo los artifacts de reportes (no la imagen, que pesa).
+      - name: Descargar reportes
+        uses: actions/download-artifact@v8
+        with:
+          pattern: reports-*
+          path: reports
+
+      # Python del sistema (viene en el runner) y solo biblioteca estándar:
+      # no se instala nada.
+      - name: Generar resumen
+        run: |
+          python3 .pipeline/scripts/report.py reports \
+            --job "test=${{ needs.test.result }}" \
+            --job "secrets (gate)=${{ needs.secrets.result }}" \
+            --job "sast (gate)=${{ needs.sast.result }}" \
+            --job "nexus=${{ needs.nexus.result }}" \
+            --job "build-scan (gate)=${{ needs.build-scan.result }}" \
+            --job "iac-validate=${{ needs.iac-validate.result }}" \
+            --job "deploy-smoke=${{ needs.deploy-smoke.result }}"
