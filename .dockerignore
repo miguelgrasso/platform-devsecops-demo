@@ -1,0 +1,16 @@
+# Lo que no se envía al contexto de build de Docker.
+# Por qué: un contexto pequeño acelera el build y evita que archivos sensibles
+# (historial de git, configuraciones locales, estado de Terraform) acaben,
+# por error, copiados dentro de una imagen.
+.git
+.github
+.kiro
+.idea
+.vscode
+target
+docs
+k8s
+terraform
+scripts
+*.md
+.env
