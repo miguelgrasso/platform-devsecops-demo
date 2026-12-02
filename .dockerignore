@@ -13,4 +13,4 @@ k8s
 terraform
 scripts
 *.md
-.env
+.env.pipeline

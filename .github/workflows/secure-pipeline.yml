@@ -153,3 +153,118 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # ---------------------------------------------------------------------------
+  # nexus: publicar el artefacto en un repositorio Maven y resolver las
+  # dependencias a través de un proxy.
+  # Fase SSDLC: construcción / publicación. Un repositorio de artefactos da:
+  #   - Trazabilidad: cada versión publicada queda guardada e identificada.
+  #   - Control de la cadena de suministro: todas las dependencias entran por
+  #     un único punto (el proxy), que se puede auditar o restringir.
+  #
+  # Nexus es EFÍMERO: se levanta en este job y desaparece al terminar. Muestra
+  # el flujo completo sin coste ni mantenimiento (ver docs/decisiones.md).
+  # Va en un job aparte de sast para no compartir RAM con SonarQube.
+  # ---------------------------------------------------------------------------
+  nexus:
+    name: nexus (publicar artefacto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Los scripts salen del repositorio del pipeline, no del que lo llama.
+      # - Si el pipeline se ejecuta en su propio repo: el mismo commit
+      #   (github.sha), para que un PR que cambia un script se pruebe a sí mismo.
+      # - Si lo llama otro repo: la versión indicada en "pipeline-ref".
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      # Sin "cache: maven" A PROPÓSITO: con caché, las dependencias saldrían
+      # de ~/.m2 y no se demostraría que Nexus las sirve.
+      - name: Instalar Java ${{ inputs.java-version }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      # Heap limitado a 1 GB (por defecto Nexus reserva ~2,7 GB). Medido: ~1 GB
+      # de RAM en uso. userRoot es un valor por defecto de la imagen que hay
+      # que repetir al sobrescribir la variable.
+      - name: Arrancar Nexus
+        run: |
+          docker run -d --name nexus -p 8081:8081 \
+            -e INSTALL4J_ADD_VM_PARAMS="-Xms512m -Xmx1g -XX:MaxDirectMemorySize=1g -Djava.util.prefs.userRoot=/nexus-data/javaprefs" \
+            "$NEXUS_IMAGE"
+
+      # La contraseña inicial la genera Nexus en un archivo dentro del
+      # contenedor. Se lee, se enmascara y el script la cambia por otra
+      # aleatoria, que pasa a los pasos siguientes vía GITHUB_ENV.
+      - name: Configurar Nexus (repositorios, proxy, credenciales)
+        run: |
+          for _ in $(seq 1 60); do
+            docker exec nexus test -s /nexus-data/admin.password && break
+            sleep 5
+          done
+          NEXUS_INITIAL_PASSWORD="$(docker exec nexus cat /nexus-data/admin.password)"
+          NEXUS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$NEXUS_INITIAL_PASSWORD"
+          echo "::add-mask::$NEXUS_ADMIN_PASSWORD"
+          echo "NEXUS_PASSWORD=$NEXUS_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          export NEXUS_INITIAL_PASSWORD NEXUS_ADMIN_PASSWORD
+          SETTINGS_OUT="$RUNNER_TEMP/settings-nexus.xml" bash .pipeline/scripts/nexus-setup.sh
+
+      # -s: usa el settings.xml generado (mirror = grupo de Nexus).
+      # maven.repo.local vacío: obliga a descargar TODO a través del proxy.
+      # alt*DeploymentRepository (formato id::url): destino del deploy sin
+      #   exigir <distributionManagement> en el pom del equipo que reutiliza
+      #   el pipeline. El id "nexus" enlaza con las credenciales de settings.xml.
+      # NEXUS_USER/NEXUS_PASSWORD: Maven los lee en settings.xml como ${env.X}.
+      # Los tests ya corrieron en el job "test".
+      - name: Publicar con mvn deploy (dependencias vía proxy de Nexus)
+        env:
+          NEXUS_USER: admin
+        run: |
+          ./mvnw -B -s "$RUNNER_TEMP/settings-nexus.xml" \
+            -Dmaven.repo.local="$RUNNER_TEMP/m2-nexus" \
+            -DaltSnapshotDeploymentRepository=nexus::http://localhost:8081/repository/ci-snapshots/ \
+            -DaltReleaseDeploymentRepository=nexus::http://localhost:8081/repository/ci-releases/ \
+            -DskipTests deploy
+
+      # Prueba de que el artefacto quedó publicado (criterio de aceptación):
+      # se consulta la API de búsqueda y se falla si no aparece.
+      - name: Verificar artefacto publicado
+        run: |
+          api="http://localhost:8081/service/rest/v1/search"
+          # -SNAPSHOT va a ci-snapshots; una versión final, a ci-releases.
+          publicados="$(for repo in ci-snapshots ci-releases; do
+            curl -fsS -u "admin:$NEXUS_PASSWORD" "$api?repository=$repo" \
+              | jq -r --arg r "$repo" '.items[] | "\($r) -> \(.group):\(.name):\(.version)"'
+          done)"
+          desde_proxy="$(curl -fsS -u "admin:$NEXUS_PASSWORD" "$api?repository=maven-central-proxy" | jq '.items | length')"
+          if [[ -z "$publicados" ]]; then
+            echo "ERROR: no hay artefactos publicados en Nexus" >&2
+            exit 1
+          fi
+          {
+            echo "### Nexus"
+            echo ""
+            echo "Artefactos publicados:"
+            echo ""
+            while read -r linea; do echo "- \`$linea\`"; done <<< "$publicados"
+            echo ""
+            echo "Dependencias servidas por \`maven-central-proxy\` (primera página de la API): $desde_proxy"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$publicados"
+
+      - name: Logs de Nexus (solo si falla)
+        if: failure()
+        run: docker logs --tail 200 nexus
+
