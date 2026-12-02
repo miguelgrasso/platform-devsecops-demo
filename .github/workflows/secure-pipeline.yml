@@ -378,3 +378,147 @@ jobs:
         if: failure()
         run: docker logs --tail 200 nexus
 
+  # ---------------------------------------------------------------------------
+  # build-scan (GATE): construir la imagen y escanearla con Trivy.
+  # Fase SSDLC: construcción / empaquetado. Se escanea la IMAGEN, no solo el
+  # pom.xml, porque es lo que se despliega: incluye el sistema operativo base
+  # (openssl, busybox...) y todas las librerías Java ya resueltas.
+  #
+  # HIGH y CRITICAL con parche disponible rompen el pipeline.
+  # ---------------------------------------------------------------------------
+  build-scan:
+    name: build-scan (Docker + Trivy)
+    needs: test # no se construye una imagen de código que no pasa los tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      # El Dockerfile compila dentro de su etapa "build" (multi-stage), así
+      # que no hace falta instalar Java en el runner para este job.
+      - name: Construir imagen
+        run: docker build -t "${{ inputs.image-name }}:ci" .
+
+      # 1) Reporte completo (todas las severidades) para el resumen final.
+      #    --exit-code 0: este paso solo informa.
+      - name: Trivy - reporte JSON completo
+        run: |
+          mkdir -p reports
+          bash .pipeline/scripts/trivy.sh image --scanners vuln --exit-code 0 \
+            --format json --output reports/trivy-image.json "${{ inputs.image-name }}:ci"
+
+      # 2) El gate. Misma imagen y misma base de datos (ya en caché).
+      #    --ignore-unfixed: no bloquear por CVEs sin parche publicado; no hay
+      #    nada que el equipo pueda hacer con ellos salvo cambiar de base.
+      #    --exit-code 1: con cualquier HIGH o CRITICAL, el job falla.
+      #    Las excepciones justificadas van en .trivyignore (ver FAQ).
+      - name: Trivy - gate (HIGH y CRITICAL rompen)
+        run: |
+          bash .pipeline/scripts/trivy.sh image --scanners vuln --skip-db-update --skip-java-db-update \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table "${{ inputs.image-name }}:ci"
+
+      # La imagen se pasa a deploy-smoke como artifact: se despliega
+      # EXACTAMENTE la imagen escaneada, no una reconstruida después.
+      - name: Exportar imagen para deploy-smoke
+        run: docker save "${{ inputs.image-name }}:ci" | gzip > image.tar.gz
+
+      - name: Guardar imagen
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+      - name: Guardar reporte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-build-scan
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # iac-validate: validar y escanear la infraestructura como código.
+  # Fase SSDLC: diseño / configuración. Una mala configuración (un rol con
+  # permisos "*", un contenedor privilegiado) es tan grave como un bug, y es
+  # más barato encontrarla en el PR que en la nube.
+  #
+  # Terraform: solo fmt + validate. Nunca plan ni apply: no hay credenciales.
+  # Trivy config: escanea terraform/, k8s/ y el Dockerfile.
+  # ---------------------------------------------------------------------------
+  iac-validate:
+    name: iac-validate (Terraform + Trivy config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      # terraform_wrapper: false: el wrapper de la action reescribe la salida
+      # y los códigos de error; sin él, los pasos se comportan como en local.
+      - name: Instalar Terraform
+        if: hashFiles('terraform/**/*.tf') != ''
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      # terraform/ es opcional en el contrato: si no existe, se omite.
+      - name: terraform fmt -check
+        if: hashFiles('terraform/**/*.tf') != ''
+        working-directory: terraform
+        run: terraform fmt -check -recursive -diff
+
+      # -backend=false: no configura estado remoto (no hay cuenta cloud).
+      # validate no contacta a AWS: comprueba sintaxis, tipos y referencias.
+      - name: terraform validate
+        if: hashFiles('terraform/**/*.tf') != ''
+        working-directory: terraform
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      # --skip-dirs .pipeline: no escanear los scripts descargados del pipeline.
+      - name: Trivy config - reporte JSON completo
+        run: |
+          mkdir -p reports
+          bash .pipeline/scripts/trivy.sh config --skip-dirs .pipeline --exit-code 0 \
+            --format json --output reports/trivy-config.json .
+
+      - name: Trivy config - gate (HIGH y CRITICAL rompen)
+        run: |
+          bash .pipeline/scripts/trivy.sh config --skip-dirs .pipeline \
+            --severity HIGH,CRITICAL --exit-code 1 .
+
+      - name: Guardar reporte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-iac
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
