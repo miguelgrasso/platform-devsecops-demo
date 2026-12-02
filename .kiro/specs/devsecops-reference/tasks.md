@@ -1,5 +1,7 @@
 # Tareas: Repositorio de referencia DevSecOps (SSDLC)
 
+> **Estado:** T0 a T16 completadas y verificadas en local (ver `docs/decisiones.md`, sección "Cambios respecto a `design.md`"). T17 (ejecución real en GitHub Actions) pendiente del `git push`.
+
 Reglas: un commit por tarea, con su documentación incluida. Commits locales; el `git push` lo haces tú. Cada tarea indica los requisitos que cubre y su verificación local.
 
 Convención de commits: `tipo(ámbito): descripción en español` (por ejemplo `feat(api): agrega endpoints health e items`).
