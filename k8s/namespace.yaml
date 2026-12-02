@@ -1,0 +1,17 @@
+# =============================================================================
+# Namespace propio de la API con Pod Security Admission en modo "restricted".
+#
+# Por qué: el namespace "default" mezcla cargas y no tiene políticas. Aquí el
+# propio clúster RECHAZA cualquier pod que no cumpla el perfil "restricted"
+# (no root, sin escalada de privilegios, sin capabilities, seccomp...).
+# Es una segunda barrera: aunque alguien quite el securityContext del
+# Deployment, Kubernetes no dejará crear el pod.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: secure-api
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted

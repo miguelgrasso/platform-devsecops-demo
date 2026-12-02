@@ -1,0 +1,15 @@
+# =============================================================================
+# Kustomization: lista los manifiestos y fija su namespace.
+#
+# Por qué: "kubectl apply -f k8s/" aplica los archivos en orden alfabético y
+# el Deployment se crearía antes que su Namespace (fallaría). Con
+# "kubectl apply -k k8s/", Kustomize crea primero el Namespace.
+# Kustomize viene integrado en kubectl; no hay que instalar nada.
+# =============================================================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: secure-api
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml

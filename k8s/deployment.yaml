@@ -1,0 +1,95 @@
+# =============================================================================
+# Deployment de la API con un securityContext endurecido.
+#
+# Se despliega en kind (Kubernetes dentro del runner de CI) en el job
+# "deploy-smoke". La imagen "secure-api:ci" no viene de un registro: el
+# pipeline la carga en el nodo de kind con "kind load", y es exactamente la
+# misma imagen que Trivy escaneó en el job "build-scan".
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secure-api
+  namespace: secure-api
+  labels:
+    app.kubernetes.io/name: secure-api
+spec:
+  # Una réplica basta para el smoke test; en producción serían al menos 2.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: secure-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: secure-api
+    spec:
+      # La API no habla con la API de Kubernetes. Sin token montado, un
+      # atacante dentro del pod no puede usar la identidad del pod contra el clúster.
+      automountServiceAccountToken: false
+      # securityContext a nivel de POD: aplica a todos sus contenedores.
+      securityContext:
+        # Kubernetes rechaza arrancar el contenedor si su usuario es root (UID 0).
+        runAsNonRoot: true
+        # Mismo UID/GID que crea el Dockerfile (10001).
+        runAsUser: 10001
+        runAsGroup: 10001
+        # Filtro seccomp por defecto del runtime: bloquea llamadas al sistema
+        # peligrosas que una aplicación web nunca necesita.
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: secure-api
+          # Tag fijo (no "latest"): se sabe exactamente qué se desplegó.
+          image: secure-api:ci
+          # IfNotPresent: usa la imagen cargada en kind, no intenta descargarla.
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          # securityContext a nivel de CONTENEDOR.
+          securityContext:
+            # Impide que el proceso gane más privilegios (p. ej. vía setuid).
+            allowPrivilegeEscalation: false
+            # Nadie puede escribir en el sistema de archivos de la imagen:
+            # un atacante no puede dejar binarios ni modificar la aplicación.
+            readOnlyRootFilesystem: true
+            # Quita todas las capabilities de Linux. Escuchar en 8080 (>1024)
+            # no requiere ninguna.
+            capabilities:
+              drop: ["ALL"]
+            privileged: false
+          # requests: lo que el scheduler reserva. limits: el techo.
+          # Sin limits, un pod con fugas de memoria o atacado puede dejar sin
+          # recursos al resto del nodo (denegación de servicio).
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          # readiness: el Service solo envía tráfico cuando responde /health.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          # liveness: si deja de responder, Kubernetes reinicia el contenedor.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          # /tmp es el único directorio escribible, necesario porque la raíz
+          # es de solo lectura (la JVM usa /tmp para archivos temporales).
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          # emptyDir con límite de tamaño: vive y muere con el pod.
+          emptyDir:
+            sizeLimit: 64Mi

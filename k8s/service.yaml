@@ -1,0 +1,24 @@
+# =============================================================================
+# Service interno (ClusterIP) para la API.
+#
+# ClusterIP: solo accesible dentro del clúster. No se expone a internet
+# (no hay LoadBalancer ni Ingress). El smoke test llega a él con
+# "kubectl port-forward", que pasa por la API de Kubernetes autenticada.
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: secure-api
+  namespace: secure-api
+  labels:
+    app.kubernetes.io/name: secure-api
+spec:
+  type: ClusterIP
+  # Envía el tráfico a los pods con esta etiqueta (los del Deployment).
+  selector:
+    app.kubernetes.io/name: secure-api
+  ports:
+    - name: http
+      port: 80
+      # "http" es el nombre del puerto 8080 en el Deployment.
+      targetPort: http
