@@ -44,7 +44,7 @@ En este pipeline, el job `nexus` levanta un Nexus **efímero** (vive lo que dura
 
    - `maven.repo.local` vacío y sin caché de `setup-java`: obliga a descargar **todo** a través del proxy. En el log se ve `Downloading from nexus: http://localhost:8081/repository/ci-group/...`.
    - `alt*DeploymentRepository`: el destino se indica desde el pipeline, así el `pom.xml` de otros equipos no necesita `<distributionManagement>`.
-4. **Verificación:** consulta `/service/rest/v1/search?repository=ci-snapshots` (y `ci-releases`), falla si no hay artefactos y los escribe en el resumen del run.
+4. **Verificación:** con reintentos durante 60 s (el índice de búsqueda de Nexus se actualiza en segundo plano), consulta `/service/rest/v1/search?repository=ci-snapshots` (y `ci-releases`), falla si no hay artefactos y los escribe en el resumen del run.
 
 **Packaging del pom:** `code.quarkus.io` genera `<packaging>quarkus</packaging>`. En Quarkus 4 ese ciclo de vida **no incluye** `install` ni `deploy`, así que `mvn deploy` terminaba en `BUILD SUCCESS` sin publicar nada. Se cambió a `jar` declarando los goals de Quarkus (`build`, `generate-code`, `generate-code-tests`).
 
@@ -79,6 +79,7 @@ Resultado medido en local: `Using alternate deployment repository nexus::.../ci-
 
 | Síntoma | Causa | Solución |
 |---|---|---|
+| "Verificar artefacto publicado" falla aunque `mvn deploy` pasó | El índice de búsqueda de Nexus se actualiza de forma asíncrona; justo después del deploy la búsqueda sale vacía. Ocurrió en el primer run real en CI. | Reintentar la búsqueda unos segundos (ya hecho: hasta 12 intentos cada 5 s). |
 | `mvn deploy` en verde pero nada publicado | `<packaging>quarkus</packaging>` en Quarkus 4. | Usar `jar` con los goals de Quarkus (ya hecho). |
 | `401 Unauthorized` al descargar dependencias | El acceso anónimo está desactivado y faltan credenciales. | Ejecutar Maven con `NEXUS_USER` y `NEXUS_PASSWORD` en el entorno. |
 | `Not authorized` justo después de cambiar la contraseña | Se usó la inicial en vez de la nueva. | El script prueba primero la nueva (idempotente). |

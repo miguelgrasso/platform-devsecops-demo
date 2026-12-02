@@ -43,7 +43,7 @@ En local, con Docker:
 docker network create sq
 docker run -d --name sonar --network sq -p 9000:9000 -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
   sonarqube:26.11.0.134175-community
-SONAR_ADMIN_PASSWORD="$(openssl rand -hex 16)" bash scripts/sonar-setup.sh     # imprime export SONAR_TOKEN=...
+SONAR_ADMIN_PASSWORD="Ci-$(openssl rand -hex 16)-Aa1" bash scripts/sonar-setup.sh     # imprime export SONAR_TOKEN=...
 export SONAR_TOKEN=...                                            # el valor impreso
 ./mvnw -B -DskipTests package
 ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.host.url=http://localhost:9000
@@ -60,6 +60,7 @@ Para ver el gate de SonarQube romperse, añade código con un problema evidente 
 | Síntoma | Causa | Solución |
 |---|---|---|
 | `max virtual memory areas vm.max_map_count [65530] is too low` | Falta la variable de bootstrap checks. | `SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true` (solo instancias efímeras). |
+| `sonar-setup.sh` falla con `exit code 22` al cambiar la contraseña | SonarQube exige mayúscula, minúscula, número y carácter especial; una contraseña solo hexadecimal (`openssl rand -hex`) se rechaza. Ocurrió en el primer run real en CI. | Completar la parte aleatoria: `"Ci-$(openssl rand -hex 24)-Aa1"` (ya hecho). |
 | `sonar-setup.sh` agota la espera | SonarQube sin memoria o lento. | Ver *Initialize containers* en el log; comprobar RAM del runner. |
 | `Not authorized. Please check the user token` | Token no exportado o paso anterior fallido. | Comprobar que `sonar-setup.sh` escribió `SONAR_TOKEN` en `$GITHUB_ENV`. |
 | `CodeQL ... default setup is enabled` | *Default setup* activado en la configuración del repo. | Desactivarlo; este repo usa configuración avanzada. |

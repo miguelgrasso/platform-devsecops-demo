@@ -245,9 +245,11 @@ jobs:
 
       # Contraseña aleatoria por ejecución y enmascarada en los logs
       # (::add-mask::). Nunca se reutiliza ni se guarda en ningún sitio.
+      # SonarQube exige mayúscula, minúscula, número y carácter especial:
+      # la parte aleatoria (hex) se completa con "Ci-" y "-Aa1".
       - name: Preparar SonarQube (contraseña y token)
         run: |
-          SONAR_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          SONAR_ADMIN_PASSWORD="Ci-$(openssl rand -hex 24)-Aa1"
           echo "::add-mask::$SONAR_ADMIN_PASSWORD"
           export SONAR_ADMIN_PASSWORD
           bash .pipeline/scripts/sonar-setup.sh
@@ -360,10 +362,18 @@ jobs:
         run: |
           api="http://localhost:8081/service/rest/v1/search"
           # -SNAPSHOT va a ci-snapshots; una versión final, a ci-releases.
-          publicados="$(for repo in ci-snapshots ci-releases; do
-            curl -fsS -u "admin:$NEXUS_PASSWORD" "$api?repository=$repo" \
-              | jq -r --arg r "$repo" '.items[] | "\($r) -> \(.group):\(.name):\(.version)"'
-          done)"
+          # Nexus actualiza su índice de búsqueda en segundo plano: justo
+          # después del deploy la búsqueda puede salir vacía. Se reintenta
+          # hasta 60 s antes de dar el artefacto por no publicado.
+          publicados=""
+          for _ in $(seq 1 12); do
+            publicados="$(for repo in ci-snapshots ci-releases; do
+              curl -fsS -u "admin:$NEXUS_PASSWORD" "$api?repository=$repo" \
+                | jq -r --arg r "$repo" '.items[] | "\($r) -> \(.group):\(.name):\(.version)"'
+            done)"
+            [[ -n "$publicados" ]] && break
+            sleep 5
+          done
           desde_proxy="$(curl -fsS -u "admin:$NEXUS_PASSWORD" "$api?repository=maven-central-proxy" | jq '.items | length')"
           if [[ -z "$publicados" ]]; then
             echo "ERROR: no hay artefactos publicados en Nexus" >&2

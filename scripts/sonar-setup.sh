@@ -26,7 +26,7 @@ set -euo pipefail
 
 SONAR_HOST_URL="${SONAR_HOST_URL:-http://localhost:9000}"
 WAIT_SECONDS="${WAIT_SECONDS:-300}"
-: "${SONAR_ADMIN_PASSWORD:?Falta SONAR_ADMIN_PASSWORD}"
+: "${SONAR_ADMIN_PASSWORD:?Falta SONAR_ADMIN_PASSWORD}"  # mayúscula, minúscula, número y símbolo; 12+ caracteres
 
 # ---------------------------------------------------------------------------
 # 1. Esperar. /api/system/status no requiere login y pasa por STARTING,
@@ -53,7 +53,8 @@ echo "    listo en $((SECONDS - inicio))s"
 CREDENCIAL_INICIAL="admin:admin"
 if [[ "$(curl -fsS -u "$CREDENCIAL_INICIAL" "$SONAR_HOST_URL/api/authentication/validate" | jq -r '.valid')" == "true" ]]; then
   echo "==> Cambiando la contraseña por defecto de admin"
-  curl -fsS -u "$CREDENCIAL_INICIAL" -X POST "$SONAR_HOST_URL/api/users/change_password" \
+  # --fail-with-body: si SonarQube rechaza la contraseña, muestra el motivo.
+  curl -sS --fail-with-body -u "$CREDENCIAL_INICIAL" -X POST "$SONAR_HOST_URL/api/users/change_password" \
     --data-urlencode "login=admin" \
     --data-urlencode "previousPassword=admin" \
     --data-urlencode "password=$SONAR_ADMIN_PASSWORD" >/dev/null
