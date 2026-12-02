@@ -11,3 +11,5 @@ target/
 # Archivos locales de entorno
 .env
 *.log
+# Scripts del pipeline descargados en CI
+.pipeline/

@@ -1,0 +1,8 @@
+# Consumidor: ejecuta TODOS los controles de seguridad llamando al pipeline reutilizable.
+# Otro repositorio usaría: uses: miguelgrasso/platform-devsecops-demo/.github/workflows/secure-pipeline.yml@main
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read, security-events: write }
+jobs:
+  ci:
+    uses: ./.github/workflows/secure-pipeline.yml
+    with: { image-name: secure-api, java-version: "21" }
