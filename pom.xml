@@ -28,6 +28,9 @@
         <quarkus.platform.version>4.0.1</quarkus.platform.version>
         <skipITs>true</skipITs>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <!-- Identidad del proyecto en SonarQube (la lee sonar-maven-plugin). -->
+        <sonar.projectKey>secure-api</sonar.projectKey>
+        <sonar.projectName>secure-api</sonar.projectName>
     </properties>
 
     <dependencyManagement>

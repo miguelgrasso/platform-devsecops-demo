@@ -154,6 +154,116 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------------------
+  # sast (GATE): análisis estático del código fuente.
+  # Fase SSDLC: codificación / verificación. Encuentra vulnerabilidades
+  # (inyecciones, deserialización insegura...) y problemas de calidad sin
+  # ejecutar la aplicación.
+  #
+  #   - CodeQL: motor de GitHub, especializado en vulnerabilidades. Gratis en
+  #     repositorios públicos. Sus resultados aparecen en Security > Code scanning.
+  #   - SonarQube Community: calidad y seguridad (bugs, code smells, hotspots)
+  #     con un Quality Gate. Corre como "service container" efímero: arranca
+  #     con el job y desaparece con él. No hace falta un servidor ni secretos.
+  # ---------------------------------------------------------------------------
+  sast:
+    name: sast (CodeQL + SonarQube)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write # subir el SARIF de CodeQL a Code scanning
+    services:
+      # Docker lo arranca antes del primer paso. Tarda ~1,5 min en estar UP,
+      # tiempo que se aprovecha mientras CodeQL compila y analiza.
+      # Consumo medido: ~2,4 GB de RAM (el runner tiene 16 GB en repos públicos).
+      # El campo "image" no admite variables "env": por eso va escrito aquí.
+      sonarqube:
+        image: sonarqube:26.11.0.134175-community@sha256:4eb61cc5067dd4a764d137f15b0dcb8df2d774858e63c36cab20a0e90892fcd9
+        ports:
+          - 9000:9000
+        env:
+          # Elasticsearch interno exige vm.max_map_count=262144 en el host, y
+          # un service container arranca antes de que podamos ejecutar sysctl.
+          # Desactivar la comprobación es aceptable para un SonarQube efímero
+          # de un solo análisis; NO para un servidor permanente.
+          SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Ver el job "nexus" para la explicación de esta expresión.
+      - name: Descargar scripts del pipeline
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PIPELINE_REPO }}
+          ref: ${{ github.repository == env.PIPELINE_REPO && github.sha || inputs.pipeline-ref }}
+          path: .pipeline
+          persist-credentials: false
+
+      - name: Instalar Java ${{ inputs.java-version }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: maven
+
+      # build-mode: manual: CodeQL observa la compilación real (paso
+      # siguiente) y extrae el código exactamente como lo ve el compilador.
+      # security-extended: añade consultas de seguridad a las básicas.
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+
+      # La misma compilación sirve a CodeQL (que la observa) y a SonarQube
+      # (que necesita las clases compiladas en target/classes).
+      - name: Compilar (observado por CodeQL)
+        run: ./mvnw -B -DskipTests package
+
+      # Sube el resultado a Security > Code scanning y además lo deja en
+      # sarif/ para el gate y para el resumen final.
+      - name: Analizar con CodeQL
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:java-kotlin"
+          output: sarif
+
+      # CodeQL informa pero no hace fallar el job. Este paso lo convierte en
+      # gate: falla si hay algún hallazgo HIGH o CRITICAL.
+      - name: Gate de CodeQL (HIGH o CRITICAL rompen)
+        run: python3 .pipeline/scripts/sarif_gate.py sarif --min-severity HIGH
+
+      # Contraseña aleatoria por ejecución y enmascarada en los logs
+      # (::add-mask::). Nunca se reutiliza ni se guarda en ningún sitio.
+      - name: Preparar SonarQube (contraseña y token)
+        run: |
+          SONAR_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SONAR_ADMIN_PASSWORD"
+          export SONAR_ADMIN_PASSWORD
+          bash .pipeline/scripts/sonar-setup.sh
+
+      # El escáner lee el token de la variable SONAR_TOKEN (que dejó el paso
+      # anterior en GITHUB_ENV); así no aparece en la línea de comandos.
+      - name: Analizar con SonarQube
+        run: ./mvnw -B "$SONAR_MAVEN_PLUGIN:sonar" -Dsonar.host.url=http://localhost:9000
+
+      - name: Gate de SonarQube (Quality Gate debe ser OK)
+        run: bash .pipeline/scripts/sonar-quality-gate.sh
+
+      - name: Guardar reporte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-sast
+          path: sarif/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
   # nexus: publicar el artefacto en un repositorio Maven y resolver las
   # dependencias a través de un proxy.
   # Fase SSDLC: construcción / publicación. Un repositorio de artefactos da:
