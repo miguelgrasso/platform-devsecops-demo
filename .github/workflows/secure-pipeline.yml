@@ -90,3 +90,66 @@ jobs:
       - name: Compilar y ejecutar tests
         run: ./mvnw -B verify
 
+  # ---------------------------------------------------------------------------
+  # secrets (GATE): buscar credenciales en TODO el historial de git.
+  # Fase SSDLC: codificación / commit. Un secreto en git queda en el
+  # historial aunque se borre después, así que hay que detectarlo cuanto antes.
+  #
+  # Dos herramientas complementarias:
+  #   - Gitleaks: reconoce el FORMATO de cientos de tipos de secretos (regex +
+  #     entropía). Detecta también secretos falsos o ya revocados. Es el que
+  #     bloquea la demo del secreto falso.
+  #   - TruffleHog --only-verified: prueba cada candidato contra el servicio
+  #     real (p. ej. la API de AWS) y solo falla si la credencial FUNCIONA.
+  #     Casi sin falsos positivos, pero no detecta secretos inválidos o falsos.
+  # ---------------------------------------------------------------------------
+  secrets:
+    name: secrets (Gitleaks + TruffleHog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # fetch-depth: 0 descarga todo el historial. Con el valor por defecto
+      # (1) solo se vería el último commit y un secreto añadido en un commit
+      # anterior del PR pasaría desapercibido.
+      - name: Descargar código con historial completo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # --redact: el valor del secreto NO aparece en el log ni en el reporte
+      #   (los logs de un repo público son públicos).
+      # --exit-code 1: si encuentra algo, el job falla (es un gate).
+      # Lee .gitleaks.toml de la raíz si existe (excepciones justificadas).
+      # "|| status=$?" guarda el código de salida sin cortar el paso, para
+      # poder guardar el reporte antes de fallar.
+      - name: Gitleaks
+        run: |
+          status=0
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --verbose \
+            --report-format sarif --report-path /repo/gitleaks.sarif \
+            --exit-code 1 || status=$?
+          mkdir -p reports && mv gitleaks.sarif reports/ 2>/dev/null || true
+          exit "$status"
+
+      # --only-verified: solo secretos confirmados como válidos.
+      # --fail: código de salida 183 si encuentra alguno.
+      # --no-update: no intenta autoactualizarse (versión fijada).
+      # if: always(): se ejecuta aunque Gitleaks haya fallado, para tener
+      # el resultado de las dos herramientas en el mismo run.
+      - name: TruffleHog (solo secretos verificados)
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/repo" "$TRUFFLEHOG_IMAGE" \
+            git file:///repo --only-verified --fail --no-update
+
+      - name: Guardar reporte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-secrets
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
