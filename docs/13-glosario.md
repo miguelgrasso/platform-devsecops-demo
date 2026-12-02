@@ -1,6 +1,16 @@
 # 13. Glosario
 
-Términos usados en este repositorio, en orden alfabético. Entre paréntesis, dónde aparecen.
+## Qué es
+
+La lista de términos técnicos que aparecen en el repositorio, cada uno con una definición breve y el lugar donde se usa.
+
+## Por qué está aquí
+
+DevSecOps mezcla vocabulario de desarrollo, operaciones y seguridad, y muchas siglas se parecen (SAST, SCA, SARIF, SBOM). Este documento permite leer el resto de `docs/` sin conocimientos previos: cuando un término no esté claro, búscalo aquí.
+
+## Cómo funciona
+
+Términos en orden alfabético. Entre paréntesis, el archivo donde aparecen o se explican en detalle.
 
 | Término | Definición |
 |---|---|
@@ -47,3 +57,19 @@ Términos usados en este repositorio, en orden alfabético. Entre paréntesis, d
 | **Supply chain (cadena de suministro)** | Todo lo que participa en producir el software: dependencias, imágenes base, actions, herramientas. Un ataque a cualquier eslabón afecta al resultado. |
 | **Token (GITHUB_TOKEN)** | Credencial temporal que GitHub da a cada job; sus permisos se limitan con `permissions:`. |
 | **Verificado (TruffleHog)** | Secreto que TruffleHog probó contra el servicio real y funciona. |
+
+## Cómo probarlo
+
+- Busca un término en el repositorio para verlo en contexto, por ejemplo `git grep -n "seccompProfile"` o `git grep -n "SARIF"`.
+- Comprueba que entiendes los cinco términos clave explicando con tus palabras qué hace cada uno en el pipeline: **gate**, **SAST**, **SCA**, **SARIF** y **digest**. Si dudas en alguno, vuelve a su documento de referencia.
+
+## Errores comunes
+
+| Confusión | Aclaración |
+|---|---|
+| SAST y SCA son lo mismo | SAST analiza **el código propio** (CodeQL, SonarQube). SCA analiza **las dependencias** (Trivy, Dependabot). Por eso SonarQube no detecta la dependencia vulnerable de la demo. |
+| SARIF y SBOM son lo mismo | SARIF es un formato de **resultados** de análisis. SBOM es un **inventario** de componentes. |
+| Tag y digest son equivalentes | El tag (`21-jre-alpine`) puede apuntar mañana a otra imagen. El digest (`sha256:...`) es inmutable. |
+| Todo job que falla es un gate | Un gate es un control con criterio de bloqueo explícito del que depende el despliegue (`needs:`). `report` puede mostrar hallazgos sin bloquear nada. |
+| "Verificado" significa "revisado por una persona" | En TruffleHog significa que la credencial se probó contra el servicio real y **funciona**. |
+| Snapshot y release se publican igual | Una `-SNAPSHOT` se puede sobrescribir; una release (`ALLOW_ONCE` en Nexus) no. |
