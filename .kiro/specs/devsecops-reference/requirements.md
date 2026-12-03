@@ -164,3 +164,32 @@ Se conserva el texto original para trazabilidad:
 - **P-4:** ¿Para la demo 8b quieres que el gate roto sea Trivy sobre la imagen? *(Por defecto: sí.)*
 - **P-5:** ¿Nombre de la imagen y del paquete Java? *(Por defecto: `secure-api`, `com.example.secureapi`.)*
 - **P-6:** ¿Quieres que, tras la aprobación, yo haga commits locales por tarea (sin push)? *(Por defecto: sí, sin push; el push lo haces tú.)*
+
+---
+
+## 10. Ampliación: plataforma agéntica (AEP)
+
+> Aprobada por el usuario ("procede con todo hasta el final para tener la mayor madurez posible"). Referencia conceptual: el modelo de niveles y las 9 prácticas del playbook *Agent-first IDP* de platformengineering.org.
+
+**Objetivo:** llevar el repo del nivel 0 (base determinista) al nivel más alto que se pueda alcanzar con seguridad sin cloud ni costo: nivel 1 (los agentes leen), nivel 2 (los agentes recomiendan y proponen cambios) y nivel 3 solo para una clase de cambio de bajo riesgo (actualizaciones menores de dependencias).
+
+**Hecho que condiciona el diseño:** GitHub Models se retiró el 30/07/2026. No hay modelo de IA gratuito en Actions sin secretos. Por eso el motor de razonamiento es **pluggable**: reglas deterministas por defecto (gratis, reproducible y evaluable) y un modelo compatible con la API de OpenAI **opcional**, activado solo si el equipo configura un secreto propio.
+
+| ID | Requisito | Aceptación |
+|---|---|---|
+| RA-01 Contratos legibles por máquina | `report.py --json` genera `platform-summary.json` con hallazgos normalizados y estado de jobs, con esquema versionado. | Esquema en `platform/schemas/`; tests. |
+| RA-02 Estado confiable | `catalog-info.yaml` (formato Backstage) con dueño, ciclo de vida, controles y política de agentes. | Archivo válido en YAML; referenciado por el servidor MCP. |
+| RA-03 Política como código y modos de confianza | `platform/agent-policy.json` define capacidades, agente, modo (`read`, `recommend`, `act`) y condiciones. `scripts/agent/policy.py` evalúa permitir o denegar con motivo. | Tests de decisiones permitidas y denegadas. |
+| RA-04 Agente de triaje de seguridad (nivel 2) | En un PR con algún job fallido, un job lee los reportes y publica (o actualiza) **un** comentario con causa, riesgo y arreglo propuesto (incluido un cambio sugerido cuando aplica). | Demo 1: recomienda revocar, rotar y quitar el archivo. Demo 2: propone `log4j-core` ≥ 2.17.0. |
+| RA-05 Agente de dominio Kubernetes (nivel 2) | Si `deploy-smoke` falla, se guarda un diagnóstico estructurado y el agente explica la causa probable (ImagePullBackOff, CrashLoopBackOff, Pod Security, OOMKilled...). | Tests con fixtures. |
+| RA-06 Agente de dependencias (nivel 3, bajo riesgo) | Los PRs de Dependabot de parche o menor en ecosistemas permitidos se marcan para *auto-merge* solo si la política lo permite y todos los checks requeridos pasan. Las actualizaciones mayores, nunca. | Tests de política; workflow `dependabot-automerge.yml`. |
+| RA-07 Identidad y mínimo privilegio del agente | Cada agente corre en su propio job con sus permisos (`pull-requests: write` solo donde comenta). Sin acceso a secretos salvo el opcional del modelo. Nunca en PRs de forks. | Revisión del workflow. |
+| RA-08 Entrada controlada (nivel 1) | Servidor MCP local de **solo lectura** (Python, biblioteca estándar) con herramientas: catálogo, estado del pipeline, hallazgos, política y triaje. | Tests por stdio. |
+| RA-09 Evals | Tareas de referencia (*golden tasks*) con entradas fijas y resultados esperados para cada agente y para la política. Workflow `platform-selftest.yml` las ejecuta junto a los tests de los scripts, actionlint y shellcheck. Falla si la tasa de acierto es menor que 100 %. | Run en verde. |
+| RA-10 Auditoría | Cada ejecución de un agente deja `agent-audit.json` (agente, capacidad, modo, decisión, motor, modelo) y una sección en el resumen del run. | Artifact presente. |
+| RA-11 Defensa ante prompt injection | Al modelo opcional solo se le pasan campos estructurados (regla, CVE, paquete, versión, archivo, línea), nunca código ni contenido del PR. La salida del modelo solo se publica como texto marcado como "generado por IA"; nunca se ejecuta. | Revisión y test. |
+| RA-12 Agente en el IDE | Hook de Kiro que, al guardar `pom.xml`, `Dockerfile`, `k8s/` o `terraform/`, pide al agente revisar el cambio contra los controles en modo recomendar. | Archivo en `.kiro/hooks/`. |
+| RA-13 Documentación | `docs/15-plataforma-agentica.md` (cinco secciones), README, glosario, decisiones y FAQ actualizados. | Revisión. |
+| RA-14 Dependabot | Ignorar subidas mayores de las imágenes base (Java 21 es requisito). | `dependabot.yml`. |
+
+**Fuera de alcance de la ampliación:** nivel 4 (autonomía completa), telemetría con OpenTelemetry (observabilidad ya estaba fuera de alcance), clúster Kubernetes persistente y Backstage desplegado.

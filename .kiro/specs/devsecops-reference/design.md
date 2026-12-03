@@ -207,3 +207,63 @@ Se incluirá también "qué ganamos y qué perdemos" y una advertencia de que **
 | Falsos positivos o CVEs nuevos en la imagen base rompen `main` | `ignore-unfixed`, `.trivyignore` con justificación y fecha, Dependabot de docker. |
 | CodeQL con `build-mode: none` para Java | Disponible para Java; se valida en la primera ejecución. |
 | No puedo ejecutar GitHub Actions desde aquí | La verificación final requiere que hagas `git push`; yo valido todo lo posible en local y corrijo con los logs que me pases. |
+
+---
+
+## 9. Ampliación: plataforma agéntica
+
+### 9.1 Componentes nuevos
+
+```
+platform/
+├── agent-policy.json            # política como código (capacidades y modos)
+├── schemas/platform-summary.schema.json
+├── mcp/server.py                # servidor MCP de solo lectura (stdio)
+├── mcp/mcp.example.json         # registro de ejemplo para Kiro u otro cliente
+└── evals/                       # golden tasks y runner
+scripts/
+├── findings.py                  # normaliza SARIF/Trivy/Sonar/k8s a una lista común
+├── report.py                    # + salida --json
+└── agent/
+    ├── policy.py                # evaluador de política
+    ├── knowledge.py             # base de conocimiento de remediación (reglas)
+    ├── triage.py                # agente de triaje (seguridad + Kubernetes)
+    ├── llm.py                   # cliente opcional compatible con OpenAI
+    └── github_comment.py        # crea o actualiza un único comentario en el PR
+catalog-info.yaml                # entidad Backstage
+.github/workflows/
+├── dependabot-automerge.yml     # agente de dependencias (modo act)
+└── platform-selftest.yml        # tests, lint y evals de la propia plataforma
+.kiro/hooks/                     # agente en el IDE
+```
+
+### 9.2 Flujo del agente de triaje
+
+```mermaid
+flowchart LR
+  gates[jobs del pipeline] -->|reports-* artifacts| triage
+  triage[agent-triage] --> pol{policy.py<br/>capacidad permitida?}
+  pol -->|no| skip[resumen: denegado + motivo]
+  pol -->|sí| rules[knowledge.py<br/>reglas deterministas]
+  rules --> llm{¿secreto AI_API_KEY?}
+  llm -->|no| out[recomendación]
+  llm -->|sí| enrich[llm.py: solo campos estructurados] --> out
+  out --> comment[comentario único en el PR]
+  out --> audit[agent-audit.json]
+```
+
+- Condición del job: `always()`, evento `pull_request`, PR del mismo repo (no forks) y algún job en `failure`.
+- Permisos: `contents: read`, `pull-requests: write`. Sin `security-events`, sin escritura de código.
+- Secretos opcionales del reusable: `AI_API_KEY`; variables `AI_BASE_URL` y `AI_MODEL`. Sin ellos, motor `rules`. El consumidor de 6 líneas no pasa secretos; quien quiera el modelo añade `secrets: inherit` (7.ª línea, documentada).
+
+### 9.3 Agente de dependencias (nivel 3)
+
+`dependabot-automerge.yml` en `pull_request` de `dependabot[bot]`: `dependabot/fetch-metadata` (fijado por SHA) → `policy.py` evalúa `automerge-dependencies` con ecosistema y tipo de actualización → si se permite, `gh pr merge --auto --squash`. El merge efectivo solo ocurre cuando GitHub ve pasar los checks requeridos (ruleset de la rama `main`, configuración que hace el usuario). Si *auto-merge* no está habilitado en el repo, avisa y no falla.
+
+### 9.4 MCP
+
+JSON-RPC 2.0 por stdio, métodos `initialize`, `tools/list`, `tools/call` y `ping`. Herramientas de solo lectura; `estado_pipeline` usa la API pública de GitHub (token opcional `GITHUB_TOKEN` de solo lectura). Rutas relativas al propio archivo del servidor. El registro en Kiro va en `.kiro/settings/mcp.json`, local y fuera de git, con ruta absoluta, porque la documentación de Kiro no garantiza la resolución de rutas relativas.
+
+### 9.5 Evals
+
+`platform/evals/tasks/*.json`: entrada (carpeta de fixtures o contexto de política), agente o capacidad, y expectativas (`must_contain`, `must_not_contain`, `decision`). `run_evals.py` imprime la tasa de acierto, escribe el resumen y sale con 1 si no es 100 %.

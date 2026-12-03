@@ -34,3 +34,18 @@ T0 → T1 → T2 → T3, T4, T5 (independientes) → T6 → T7, T8, T9, T10, T11
 - Antes de T17: un `git push origin main` y, en GitHub, activar en Settings → Actions que se permita ejecutar workflows (por defecto ya lo está) y, para CodeQL con subida a Code Scanning, habilitar Code scanning (gratis en repos públicos).
 - Para T17, pegarme los logs de los jobs que fallen.
 - Nada más. Los pasos de Dependabot y GHAS se documentan, no se ejecutan.
+
+## Ampliación: plataforma agéntica (T18 a T27)
+
+| # | Tarea | Cubre | Verificación |
+|---|---|---|---|
+| T18 | Especificación ampliada (este bloque) | | Revisión |
+| T19 | Contratos y estado: `findings.py`, `report.py --json`, esquema, `catalog-info.yaml` | RA-01, RA-02 | Tests Python |
+| T20 | Política como código: `agent-policy.json` + `policy.py` | RA-03 | Tests Python |
+| T21 | Agente de triaje de seguridad y Kubernetes + job `agent-triage` | RA-04, RA-05, RA-07, RA-10, RA-11 | Tests con fixtures, actionlint, PRs de demo |
+| T22 | Agente de dependencias (`dependabot-automerge.yml`) + ignorar mayores | RA-06, RA-14 | Tests de política, actionlint |
+| T23 | Servidor MCP de solo lectura | RA-08 | Tests por stdio |
+| T24 | Evals y `platform-selftest.yml` | RA-09 | Run en verde |
+| T25 | Hook de Kiro | RA-12 | Archivo creado |
+| T26 | Documentación de la ampliación | RA-13 | Cinco secciones, enlaces |
+| T27 | Verificación en GitHub: run de `main`, PRs de demo con comentario del agente | todos | Runs reales |
